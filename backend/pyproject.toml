@@ -1,0 +1,68 @@
+[project]
+name = "splitledger"
+version = "0.1.0"
+description = "Double-entry payments ledger for shared expenses"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "alembic>=1.14,<2",
+    "argon2-cffi>=23.1",
+    "email-validator>=2.2,<3",
+    "fastapi>=0.115,<1",
+    "prometheus-client>=0.21,<1",
+    "prometheus-fastapi-instrumentator>=7,<9",
+    "psycopg[binary]>=3.2,<4",
+    "pydantic>=2.9,<3",
+    "pydantic-settings>=2.6,<3",
+    "pyjwt>=2.10,<3",
+    "sqlalchemy>=2.0.36,<2.1",
+    "uvicorn[standard]>=0.32,<1",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.120",
+    "httpx2>=2,<3",
+    "mypy>=1.13",
+    "pre-commit>=4,<5",
+    "pytest>=8",
+    "ruff>=0.8",
+    "testcontainers>=4.15,<5",
+]
+load = ["locust>=2.32"]
+
+[tool.uv]
+# An application we run from source, not a library we publish.
+package = false
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", # pycodestyle, pyflakes
+    "I",           # import order
+    "B",           # likely bugs
+    "UP",          # modern syntax
+    "S",           # security checks
+    "SIM",         # simplifications
+    "RUF",
+]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S107", "S311"] # asserts, fake passwords, non-crypto random
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["app", "tests", "migrations"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+filterwarnings = ["error"]
