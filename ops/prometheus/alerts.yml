@@ -1,0 +1,49 @@
+# Each alert has a section with the same name in docs/RUNBOOK.md.
+groups:
+  - name: splitledger
+    rules:
+      - alert: LedgerMismatch
+        expr: splitledger_reconciliation_mismatches > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "Reconciliation found {{ $value }} {{ $labels.check }}"
+          runbook: docs/RUNBOOK.md#ledgermismatch
+
+      # Without this, a dead reconciler would look the same as a healthy ledger.
+      - alert: ReconciliationStale
+        expr: >
+          time() - splitledger_reconciliation_last_completed_timestamp_seconds > 1800
+          or absent(splitledger_reconciliation_last_completed_timestamp_seconds)
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "The ledger has not been checked for over 30 minutes"
+          runbook: docs/RUNBOOK.md#reconciliationstale
+
+      - alert: ApiDown
+        expr: up{job="api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Prometheus cannot reach the API"
+          runbook: docs/RUNBOOK.md#apidown
+
+      - alert: HighErrorRate
+        expr: >
+          sum(rate(http_requests_total{status=~"5.."}[5m]))
+          / sum(rate(http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of requests are failing"
+          runbook: docs/RUNBOOK.md#higherrorrate
+
+      - alert: HighLatency
+        expr: >
+          histogram_quantile(0.95,
+          sum by (le) (rate(http_request_duration_highr_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "p95 latency is {{ $value | humanizeDuration }}"
+          runbook: docs/RUNBOOK.md#highlatency

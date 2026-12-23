@@ -1,0 +1,107 @@
+# The whole system on one machine:  docker compose up --build
+# The secrets below are throwaway values for local use. The app refuses to start with
+# them when ENVIRONMENT=production.
+
+x-app: &app
+  build: ./backend
+  environment: &app-environment
+    ENVIRONMENT: ${ENVIRONMENT:-local}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    POSTGRES_HOST: db
+    POSTGRES_PORT: 5432
+    POSTGRES_USER: ${POSTGRES_USER:-splitledger}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+    POSTGRES_DB: ${POSTGRES_DB:-splitledger}
+    JWT_SECRET: ${JWT_SECRET:-local-dev-only-not-a-real-secret-0123456789}
+    DEMO_WALLET_ENABLED: ${DEMO_WALLET_ENABLED:-true}
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-splitledger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+      POSTGRES_DB: ${POSTGRES_DB:-splitledger}
+    ports:
+      # Ports are bound to loopback, so nothing here is reachable from your network.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # -h matters: on first start, Postgres runs a temporary setup server that only
+      # listens on a local socket. Without -h that would already count as ready.
+      # $$ defers expansion to the container's own environment.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  # Runs once and exits. Separate from the API, so several API containers starting
+  # together do not all try to migrate.
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # Liveness only: a database outage must not mark the API itself as broken.
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2)
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+
+  reconciler:
+    <<: *app
+    command: ["python", "-m", "app.ops.reconcile", "--every", "${RECONCILE_SECONDS:-300}"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./ops/prometheus:/etc/prometheus:ro
+      - prometheus:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-local-dev-only}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/dashboards/splitledger.json
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/etc/dashboards:ro
+      - grafana:/var/lib/grafana
+
+volumes:
+  pgdata:
+  prometheus:
+  grafana:

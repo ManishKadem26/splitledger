@@ -1,0 +1,53 @@
+# promtool test rules alerts.test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  - name: a mismatch fires at once, a healthy check does not
+    interval: 1m
+    input_series:
+      - series: splitledger_reconciliation_mismatches{check="drifted_accounts"}
+        values: "0 0 2"
+      - series: splitledger_reconciliation_mismatches{check="unbalanced_entries"}
+        values: "0 0 0"
+    alert_rule_test:
+      - { eval_time: 1m, alertname: LedgerMismatch, exp_alerts: [] }
+      - eval_time: 2m
+        alertname: LedgerMismatch
+        exp_alerts:
+          - exp_labels: { severity: critical, check: drifted_accounts }
+            exp_annotations:
+              summary: Reconciliation found 2 drifted_accounts
+              runbook: docs/RUNBOOK.md#ledgermismatch
+
+  - name: a reconciler that stopped is noticed
+    interval: 1m
+    input_series:
+      - series: splitledger_reconciliation_last_completed_timestamp_seconds
+        values: "0x60" # last completed at time zero, never again
+    alert_rule_test:
+      - { eval_time: 30m, alertname: ReconciliationStale, exp_alerts: [] }
+      - eval_time: 40m
+        alertname: ReconciliationStale
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: The ledger has not been checked for over 30 minutes
+              runbook: docs/RUNBOOK.md#reconciliationstale
+
+  - name: 10% errors fire after five minutes
+    interval: 1m
+    input_series:
+      - series: http_requests_total{status="500"}
+        values: "0+10x20"
+      - series: http_requests_total{status="200"}
+        values: "0+90x20"
+    alert_rule_test:
+      - { eval_time: 3m, alertname: HighErrorRate, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: 10% of requests are failing
+              runbook: docs/RUNBOOK.md#higherrorrate

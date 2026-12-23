@@ -1,0 +1,54 @@
+# Production settings on top of docker-compose.yml. See docs/DEPLOY.md.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+#
+# Only Caddy is reachable from the internet. It gets and renews the HTTPS certificate.
+# ${NAME:?} stops the start-up if a value is missing from .env.
+
+x-restart: &restart
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" } # or logs would slowly fill the disk
+
+x-app: &app
+  environment:
+    ENVIRONMENT: production
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    JWT_SECRET: ${JWT_SECRET:?}
+    DEMO_WALLET_ENABLED: ${DEMO_WALLET_ENABLED:-false}
+
+services:
+  db:
+    <<: *restart
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+  migrate:
+    <<: *app
+  api:
+    <<: [*restart, *app]
+    ports: !reset []
+  reconciler:
+    <<: [*restart, *app]
+  web:
+    <<: *restart
+    ports: !reset []
+  prometheus:
+    <<: *restart
+  grafana:
+    <<: *restart
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?}
+  caddy:
+    <<: *restart
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./ops/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [web]
+
+volumes:
+  caddy:
