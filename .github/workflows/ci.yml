@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: "Backend: lint, types, tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install uv
+      # --locked fails the build if uv.lock is out of date with pyproject.toml.
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      # Integration and concurrency tests start a real Postgres with testcontainers.
+      - run: uv run pytest
+
+  frontend:
+    name: "Frontend: lint, tests, build"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  alerts:
+    name: Alert rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the configuration and run the alert tests
+        run: |
+          promtool() {
+            docker run --rm -v "$PWD/ops/prometheus:/etc/prometheus:ro" \
+              --entrypoint promtool prom/prometheus:v3.1.0 "$@"
+          }
+          promtool check config /etc/prometheus/prometheus.yml
+          promtool test rules /etc/prometheus/alerts.test.yml
+
+  compose-smoke:
+    name: docker compose up works
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --detach
+      - name: Wait for every part to answer
+        run: |
+          for url in \
+            localhost:8000/health/ready \
+            localhost:8080/ \
+            localhost:8080/api/openapi.json \
+            localhost:9090/-/ready \
+            localhost:3000/api/health
+          do
+            curl --fail --silent --show-error --output /dev/null \
+              --retry 30 --retry-delay 2 --retry-all-errors "http://$url"
+            echo "ok $url"
+          done
+      - name: The ledger reconciles
+        run: docker compose run --rm reconciler python -m app.ops.reconcile
+      - if: failure()
+        run: docker compose logs
