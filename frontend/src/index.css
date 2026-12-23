@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+/* Ledger paper: a cool green-grey page, bottle-green ink, and the two inks a
+   bookkeeper uses. Red always means "owes", green always means "is owed". */
+@theme {
+  --font-sans: "Anek Latin Variable", system-ui, sans-serif;
+  --color-page: #e9f0ed;
+  --color-sheet: #fbfdfc;
+  --color-ink: #143a33;
+  --color-soft: #4c6a63;
+  --color-rule: #bfd2cb;
+  --color-owed: #0a6a4b;
+  --color-owes: #b01f35;
+  --color-marker: #ffe07a;
+}
+
+@layer base {
+  body {
+    @apply bg-page font-sans text-ink antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ink;
+  }
+  h1 {
+    @apply text-3xl leading-tight font-bold;
+  }
+  h2 {
+    @apply text-xl font-bold;
+  }
+  dialog {
+    @apply m-auto w-full max-w-lg bg-sheet p-5 text-ink sm:p-7;
+  }
+  dialog::backdrop {
+    background: rgb(20 58 51 / 55%);
+  }
+}
+
+@layer components {
+  .button {
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-sm border border-ink bg-ink px-4 font-semibold text-white hover:bg-[#0c2a24] disabled:cursor-default disabled:opacity-50;
+  }
+  .button-plain {
+    @apply bg-transparent text-ink hover:bg-page;
+  }
+  .button-small {
+    @apply min-h-9 px-3 text-sm;
+  }
+  .field {
+    @apply min-h-11 w-full rounded-sm border border-soft bg-white px-3;
+  }
+  .sheet {
+    @apply border-t-4 border-ink bg-sheet px-4 py-5 sm:px-6;
+  }
+}
